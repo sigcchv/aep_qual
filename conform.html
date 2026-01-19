@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Prélèvements eau potable – 2025</title>
+<style>
+body { font-family: Arial, sans-serif; padding: 1rem; }
+table { border-collapse: collapse; width: 100%; margin-top: 1rem; }
+th, td { border: 1px solid #ccc; padding: 6px 8px; font-size: 0.9rem; }
+th { background: #eee; }
+.nonconforme { background-color: #f8d7da; color: #721c24; font-weight: bold; }
+.recap { font-weight: bold; background-color: #d9edf7; }
+</style>
+</head>
+<body>
+
+<h2 id="titre">Prélèvements eau potable – 2025</h2>
+<div id="info">Chargement des données…</div>
+
+<!-- Récapitulatif par réseau -->
+<table>
+<thead id="thead-recap">
+<tr>
+  <th>Réseau</th>
+  <th>Total prélèvements</th>
+  <th>Prélèvements non conformes</th>
+</tr>
+</thead>
+</table>
+
+<!-- Tableau détaillé -->
+<table>
+<thead>
+<tr>
+  <th>Code prélèvement</th>
+  <th>Nom réseau</th>
+  <th>Date prélèvement</th>
+  <th>Conclusion conformité</th>
+  <th>Conformité bactéries</th>
+  <th>Conformité physico-chimique</th>
+</tr>
+</thead>
+<tbody id="t"></tbody>
+</table>
+
+<script>
+// Récupérer le code_commune depuis l'URL
+const urlParams = new URLSearchParams(window.location.search);
+let codeCommune = urlParams.get('code_commune') || '66150';
+codeCommune = codeCommune.trim();
+
+// Fonction pour récupérer le nom de la commune
+async function getNomCommune(code) {
+  const resp = await fetch(`https://geo.api.gouv.fr/communes/${code}?fields=nom`);
+  if (!resp.ok) return null;
+  const data = await resp.json();
+  return data.nom || null;
+}
+
+(async () => {
+  const nomCommune = await getNomCommune(codeCommune);
+  document.getElementById("titre").textContent =
+    `Prélèvements eau potable – 2025 – Commune ${nomCommune || codeCommune}`;
+
+  const apiUrl = `https://hubeau.eaufrance.fr/api/v1/qualite_eau_potable/resultats_dis` +
+    `?code_commune=${encodeURIComponent(codeCommune)}` +
+    `&date_min_prelevement=2025-01-01` +
+    `&date_max_prelevement=2025-12-31` +
+    `&size=20000`;
+
+  fetch(apiUrl)
+    .then(res => res.json())
+    .then(json => {
+      if (!json.data || json.data.length === 0) {
+        document.getElementById("info").textContent = 
+          `Aucun prélèvement trouvé pour 2025 dans ${nomCommune || codeCommune}.`;
+        return;
+      }
+
+      const prelevements = {};
+      const recap = {};
+
+      json.data.forEach(r => {
+        if (r.code_prelevement && !prelevements[r.code_prelevement]) {
+          let nomReseau = "";
+          if (r.reseaux && r.reseaux.length > 0 && r.reseaux[0].nom) {
+            nomReseau = r.reseaux[0].nom;
+          }
+
+          const isNonConforme = (r.conformite_limites_bact_prelevement === "N" ||
+                                 r.conformite_limites_pc_prelevement === "N");
+
+          prelevements[r.code_prelevement] = {
+            code_prelevement: r.code_prelevement,
+            nom_reseau: nomReseau,
+            date: r.date_prelevement || "",
+            conclusion: r.conclusion_conformite_prelevement || "",
+            bact: r.conformite_limites_bact_prelevement || "",
+            pc: r.conformite_limites_pc_prelevement || "",
+            nonConforme: isNonConforme
+          };
+
+          if (!recap[nomReseau]) recap[nomReseau] = {total:0, nonConforme:0};
+          recap[nomReseau].total += 1;
+          if (isNonConforme) recap[nomReseau].nonConforme += 1;
+        }
+      });
+
+      // Récapitulatif
+      const theadRecap = document.getElementById("thead-recap");
+      Object.entries(recap)
+        .sort((a, b) => a[0].localeCompare(b[0]))
+        .forEach(([reseau, data]) => {
+          const tr = document.createElement("tr");
+          tr.className = "recap";
+          tr.innerHTML = `
+            <td>${reseau}</td>
+            <td>${data.total}</td>
+            <td>${data.nonConforme}</td>
+          `;
+          theadRecap.appendChild(tr);
+        });
+
+      // Tableau trié par réseau puis date décroissante
+      const tbody = document.getElementById("t");
+      Object.values(prelevements)
+        .sort((a, b) => {
+          if (a.nom_reseau < b.nom_reseau) return -1;
+          if (a.nom_reseau > b.nom_reseau) return 1;
+          return b.date.localeCompare(a.date);
+        })
+        .forEach(data => {
+          const tr = document.createElement("tr");
+          const conclusionClass = data.nonConforme ? "nonconforme" : "";
+          const bactClass = data.bact === "N" ? "nonconforme" : "";
+          const pcClass = data.pc === "N" ? "nonconforme" : "";
+
+          tr.innerHTML = `
+            <td>${data.code_prelevement}</td>
+            <td>${data.nom_reseau}</td>
+            <td>${data.date}</td>
+            <td class="${conclusionClass}">${data.conclusion}</td>
+            <td class="${bactClass}">${data.bact}</td>
+            <td class="${pcClass}">${data.pc}</td>
+          `;
+          tbody.appendChild(tr);
+        });
+
+      document.getElementById("info").textContent = 
+        `Nombre de prélèvements uniques pour 2025 dans ${nomCommune || codeCommune} : ${Object.keys(prelevements).length}`;
+    })
+    .catch(err => {
+      document.getElementById("info").textContent = "Erreur API : " + err.message;
+    });
+})();
+</script>
+
+</body>
+</html>
